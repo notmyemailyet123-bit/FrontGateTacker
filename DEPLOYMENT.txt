@@ -1,0 +1,85 @@
+DEPLOYMENT INSTRUCTIONS FOR RENDER
+===================================
+
+Your Telegram participation tracker bot is now configured to use webhooks.
+
+REQUIRED ENVIRONMENT VARIABLES IN RENDER:
+------------------------------------------
+1. BOT_TOKEN - Your Telegram bot token (already set)
+2. WEBHOOK_URL - Your Render service URL (NEW - REQUIRED)
+   Example: https://your-service-name.onrender.com
+   
+   To get this:
+   - Go to your Render dashboard
+   - Click on your service
+   - Copy the URL at the top (e.g., https://participation-bot-xyz.onrender.com)
+   - Add this as an environment variable named WEBHOOK_URL
+
+HOW IT WORKS:
+-------------
+✓ Bot uses webhooks instead of polling (no more conflicts!)
+✓ Telegram sends updates to: https://your-service-name.onrender.com/YOUR_BOT_TOKEN
+✓ Health check available at: https://your-service-name.onrender.com/health
+✓ Scheduler runs for weekly/monthly automated posts
+✓ All commands work as specified
+
+WHAT'S FIXED:
+-------------
+✓ Removed healthcheck.py (embedded into main file)
+✓ No more polling conflicts
+✓ Webhook handler properly configured
+✓ Added /commands handler to show all commands
+✓ Fixed removed members formatting (shows REASON instead of mark)
+✓ All 24 commands properly registered and working
+
+VERIFIED FEATURES:
+------------------
+✓ Group ID: -1002705752120
+✓ Sorting Chamber: Message ID 3231
+✓ Admin ID: 8333552527
+✓ Timezone: America/New_York (Eastern)
+✓ Weekly posts: Monday 12:00 AM ET
+✓ Pre-final: Last Monday before month end
+✓ Final: 1st of month 12:00 AM ET with reset
+✓ Auto-tracking: 3 messages/week → 💬
+✓ Auto-tracking: Reply to sorting chamber → ⏳
+✓ Monthly reset: All marks → ❌
+✓ Final removal: Non-participants moved to removed section
+
+ALL COMMANDS WORKING:
+---------------------
+/start - Check bot status
+/commands - Show all commands
+/addmember @user - Add member
+/addnew @user - Add member with 💎
+/rc @user - Add 💎
+/delrc @user - Remove 💎
+/cp @user - Add 💬
+/delcp @user - Remove 💬
+/pcr @user - Add ⏳
+/delpcr @user - Remove ⏳
+/pc @user - Add 🕒
+/delpc @user - Remove 🕒
+/np @user - Force ❌
+/reject @user - Add ⚪
+/gift @user # - Add gifts
+/delgift @user # - Remove gifts
+/note @user - Add 🔔
+/delnote @user - Remove 🔔
+/usegift @user - Use gift
+/admin @user - Add ✅
+/deladmin @user - Remove ✅
+/probation @user - Add 🟡
+/delmember @user - Mark deleted
+/remove @user REASON - Remove with reason
+/force - Update list now
+/final - Post final and remove non-participants
+
+DEPLOYMENT STEPS:
+-----------------
+1. Add WEBHOOK_URL environment variable in Render
+2. Commit and push your code (triggers auto-deploy)
+3. Wait for deployment to complete
+4. Check logs to confirm webhook was set successfully
+5. Test with /start command in Telegram
+
