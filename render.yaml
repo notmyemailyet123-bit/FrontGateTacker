@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: participation-bot
+    env: python
+    region: ohio
+    plan: starter
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "python participation.py"
+    autoDeploy: true
+
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: WEBHOOK_URL
+        sync: false
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: PYTHONUNBUFFERED
+        value: "1"
