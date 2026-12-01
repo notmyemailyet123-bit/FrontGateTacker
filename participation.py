@@ -150,6 +150,8 @@ def set_mark(user_id: int, mark: str):
             supabase.table("marks").update({"mark": mark, "pending_review": False}).eq("user_id", user_id).execute()
         elif not mark_result.data:
             supabase.table("marks").insert({"user_id": user_id, "mark": mark, "pending_review": False}).execute()
+        # Record when the mark was set so the monthly reset can protect marks earned after the new month began
+        set_bot_state(f"mark_ts_{user_id}", datetime.now(tz).isoformat())
     except Exception as e:
         logger.error(f"Error setting mark: {e}", exc_info=True)
 
@@ -328,13 +330,23 @@ def all_weeks_satisfied_for_user(user_id: int, year: int, month: int) -> bool:
 
 def reset_monthly(year: int, month: int):
     try:
+        # Marks earned on/after midnight of the 1st belong to the new month and survive the reset
+        cutoff = tz.localize(datetime(year, month, 1, 0, 0, 0))
         members = supabase.table("members").select("user_id").eq("is_admin", False).eq("deleted", False).eq("removed_reason", "").execute()
 
         for member in members.data:
             user_id = member["user_id"]
             mark_result = supabase.table("marks").select("mark").eq("user_id", user_id).limit(1).execute()
             if mark_result and mark_result.data and mark_result.data[0]["mark"] != "🟡":
-                supabase.table("marks").update({"mark": "❌", "pending_review": False}).eq("user_id", user_id).execute()
+                ts_str = get_bot_state(f"mark_ts_{user_id}")
+                if ts_str:
+                    try:
+                        if datetime.fromisoformat(ts_str) >= cutoff:
+                            logger.info(f"Preserving mark for {user_id} - set after {cutoff.isoformat()}")
+                            continue
+                    except ValueError:
+                        pass
+                set_mark(user_id, "❌")
 
         target_weeks = set(get_weeks_for_month(year, month))
         if target_weeks:
