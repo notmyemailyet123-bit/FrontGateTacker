@@ -47,8 +47,8 @@ The participation tracker bot has been completely reset and updated for the new 
 ### Monthly Cycle
 1. **Weekly posts** — Every Monday at 12:00 AM ET, the bot updates the participation list in the Participation Tracker thread
 2. **Pre-final list** — Posted on the last Monday before month end (if there are at least 7 days before the new month)
-3. **Final list** — Posted at 11:59 PM on the last day of the month. Non-participants are moved to the Removed Members section
-4. **Monthly reset** — At 6:30 AM on the 1st, all marks reset to ❌ (except admins with ✅ and members on probation with 🟡)
+3. **Final list** — Posted at 11:59 PM on the last day of the month. The bot SUGGESTS non-participants for removal but never removes anyone — you remove members by hand
+4. **Monthly reset** — At 6:30 AM on the 1st, all marks reset to ❌ (except admins with ✅ and members on probation with 🟡). If edit mode is active, the reset is skipped and runs when /final is used instead
 
 ---
 
@@ -132,7 +132,8 @@ The participation tracker bot has been completely reset and updated for the new 
 | `/list` | Show current participation list (reply only) |
 | `/force` | Post/update the list in Participation Tracker |
 | `/edit YYYY-MM` | Enter edit mode for a specific month |
-| `/final YYYY-MM` | Finalize and post the monthly list, remove non-participants |
+| `/edit YYYY-MM` | Enter edit mode for a specific month |
+| `/final YYYY-MM` | Finalize and post the monthly list; suggests non-participants for removal (never removes) |
 | `/reset_month` | Manually trigger a monthly reset |
 | `/commands` | Show all commands |
 | `/start` | Check if bot is running |
@@ -164,4 +165,5 @@ The participation tracker bot has been completely reset and updated for the new 
 - **Reply method:** Most mark commands work by replying to a user's message instead of typing their @username
 - **Auto-diamond override:** If someone posts media in The Golden Vault but you don't want them to have 💎, just use `/reject @username` or `/np @username` to override
 - **Probation:** Members with 🟡 keep that mark through monthly resets — it only clears when they earn 💎 or 💬
-- **Edit mode:** Use `/edit 2026-11` to make changes to a past month's list, then `/final 2026-11` to publish it and remove non-participants
+- **Edit mode:** Use `/edit 2026-11` to make changes to a past month's list (the /list command shows the month being edited), then `/final 2026-11` to publish it. The bot never removes members — it only tells you who to consider removing
+- **Re-adding members:** A member who was removed from the list can rejoin by saying "Present" in After Hours, or you can re-add them with `/addmember @username`
