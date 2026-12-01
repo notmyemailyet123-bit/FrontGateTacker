@@ -1,7 +1,6 @@
 import os
 import logging
-import html
-from datetime import datetime, date, timedelta, timezone
+from datetime import datetime, date, timedelta
 import pytz
 import asyncio
 from functools import wraps
@@ -14,13 +13,7 @@ load_dotenv()
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from telegram import (
-    Update,
-    Bot,
-    Chat,
-    ChatMember,
-    ChatMemberUpdated,
-)
+from telegram import Update
 from telegram.ext import (
     ApplicationBuilder,
     ContextTypes,
@@ -32,7 +25,6 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 import threading
 import json
 import httpx
-from urllib.parse import urlparse, parse_qs
 
 # -------------------------
 # Configuration
@@ -182,15 +174,6 @@ def set_pending_review(user_id: int, pending: bool):
         logger.error(f"Error setting pending review: {e}", exc_info=True)
 
 
-def get_pending_review(user_id: int) -> bool:
-    try:
-        result = supabase.table("marks").select("pending_review").eq("user_id", user_id).limit(1).execute()
-        return result.data[0]["pending_review"] if result and result.data else False
-    except Exception as e:
-        logger.error(f"Error getting pending review: {e}", exc_info=True)
-        return False
-
-
 def add_admin(user_id: int):
     try:
         supabase.table("members").update({"is_admin": True}).eq("user_id", user_id).execute()
@@ -214,13 +197,6 @@ def remove_admin(user_id: int):
         supabase.table("admin_order").delete().eq("user_id", user_id).execute()
     except Exception as e:
         logger.error(f"Error removing admin: {e}")
-
-
-def set_gifts(user_id: int, amount: int):
-    try:
-        supabase.table("members").update({"gifts": amount}).eq("user_id", user_id).execute()
-    except Exception as e:
-        logger.error(f"Error setting gifts: {e}")
 
 
 def add_gifts(user_id: int, delta: int):
@@ -264,7 +240,7 @@ def get_member_info(user_id: int) -> Dict[str, Any]:
         return {}
 
 
-def set_deleted(user_id: int, deleted: bool, cross_name: bool = True):
+def set_deleted(user_id: int, deleted: bool):
     try:
         supabase.table("members").update({"deleted": deleted}).eq("user_id", user_id).execute()
     except Exception as e:
@@ -294,15 +270,6 @@ def get_admin_ordered() -> List[int]:
     except Exception as e:
         logger.error(f"Error getting admin order: {e}")
         return []
-
-
-def set_admin_order_append(user_id: int):
-    try:
-        existing = supabase.table("admin_order").select("user_id").eq("user_id", user_id).limit(1).execute()
-        if existing and not existing.data:
-            supabase.table("admin_order").insert({"user_id": user_id}).execute()
-    except Exception as e:
-        logger.error(f"Error appending admin order: {e}", exc_info=True)
 
 
 def add_week_count(user_id: int, dt: datetime):
@@ -500,22 +467,6 @@ def parse_username_arg(arg: str) -> str:
     return arg.lstrip("@")
 
 
-def get_userid_from_mention_or_reply(arg: Optional[str], update: Update, context: ContextTypes.DEFAULT_TYPE) -> Optional[int]:
-    if arg:
-        username = parse_username_arg(arg)
-        try:
-            result = supabase.table("members").select("user_id").eq("username", username).limit(1).execute()
-            if result and result.data:
-                return result.data[0]["user_id"]
-        except Exception as e:
-            logger.error(f"Error looking up user by username: {e}", exc_info=True)
-        return None
-    else:
-        if update.message and update.message.reply_to_message:
-            return update.message.reply_to_message.from_user.id
-        return None
-
-
 async def lookup_user_by_username(username: str, context: ContextTypes.DEFAULT_TYPE):
     try:
         result = supabase.table("members").select("user_id, first_name, username").eq("username", username).limit(1).execute()
@@ -572,7 +523,7 @@ Member Management:
 Participation Marks:
 /rc @username - Add/change 💎 (Rare Content)
 /delrc @username - Remove 💎
-/cp @username - Add/change 💬 (Chat Participation)
+/cp @username [@username ...] - Add/change 💬 (one reply per name, multiple names allowed)
 /delcp @username - Remove 💬
 /pcr @username - Add/change ⏳ (Pending Review)
 /delpcr @username - Remove ⏳
@@ -595,10 +546,10 @@ Admin & Special:
 /chatcount @username - Check weekly chat counts
 
 List Updates:
-/list - Show current participation list
+/list - Show the list for the month being edited (or current month)
 /force - Update list immediately (posts to Participation Tracker)
-/final - Publish final monthly list
 /edit YYYY-MM - Enter edit mode for a specific month
+/final YYYY-MM - Publish final monthly list, exit edit mode. Suggests non-participants for removal but never removes anyone
 /commands - Show this help"""
     await update.message.reply_text(commands_text)
 
@@ -1171,21 +1122,6 @@ async def edit_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"Error setting edit mode: {str(e)}")
 
 
-def cleanup_deleted_removed_members():
-    try:
-        deleted_members = supabase.table("members").select("user_id, first_name").eq("deleted", True).execute()
-        removed_members = supabase.table("members").select("user_id, first_name").neq("removed_reason", "").execute()
-
-        deleted_count = len(deleted_members.data) if deleted_members.data else 0
-        removed_count = len(removed_members.data) if removed_members.data else 0
-
-        logger.info(f"Cleaned up {deleted_count} deleted members and {removed_count} removed members (rows kept for re-adding)")
-        return deleted_count + removed_count
-    except Exception as e:
-        logger.error(f"Error cleaning up deleted/removed members: {e}", exc_info=True)
-        return 0
-
-
 @admin_only
 async def final_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
@@ -1346,7 +1282,6 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if current_mark == "❌":
         set_mark(user.id, "🕒")
 
-    y = now.isocalendar()[0]
     month = now.month
     if all_weeks_satisfied_for_user(user.id, now.year, month):
         if current_mark in ("❌", "🕒", "⏳"):
