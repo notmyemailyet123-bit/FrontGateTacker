@@ -1,4 +1,5 @@
 import os
+import hashlib
 import logging
 from datetime import datetime, date, timedelta
 import pytz
@@ -42,6 +43,9 @@ WEEKLY_POST_MINUTE = 0
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 if not BOT_TOKEN:
     raise RuntimeError("Please set BOT_TOKEN in environment")
+
+# Secret shared with Telegram on every webhook delivery so forged updates are rejected
+WEBHOOK_SECRET = hashlib.sha256(BOT_TOKEN.encode()).hexdigest()
 
 # -------------------------
 # Logging
@@ -1462,6 +1466,10 @@ class WebhookHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == f'/{BOT_TOKEN}':
+            if self.headers.get('X-Telegram-Bot-Api-Secret-Token') != WEBHOOK_SECRET:
+                self.send_response(403)
+                self.end_headers()
+                return
             content_length = int(self.headers['Content-Length'])
             post_data = self.rfile.read(content_length)
 
@@ -1487,7 +1495,8 @@ class WebhookHandler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def log_message(self, format, *args):
-        logger.info(f"Webhook request: {format % args}")
+        # Request path contains the bot token, so only the method is logged
+        logger.info(f"Webhook {self.command} request")
 
 def start_webhook_server(port=8080):
     server = HTTPServer(('0.0.0.0', port), WebhookHandler)
@@ -1626,7 +1635,7 @@ async def main():
 
     await app.bot.delete_webhook(drop_pending_updates=True)
     webhook_path = f"{webhook_url}/{BOT_TOKEN}"
-    await app.bot.set_webhook(url=webhook_path, allowed_updates=Update.ALL_TYPES)
+    await app.bot.set_webhook(url=webhook_path, allowed_updates=Update.ALL_TYPES, secret_token=WEBHOOK_SECRET)
     logger.info(f"Webhook set to: {webhook_path}")
 
     logger.info("Bot is running with webhooks...")
