@@ -1636,7 +1636,7 @@ async def main():
     await app.bot.delete_webhook(drop_pending_updates=True)
     webhook_path = f"{webhook_url}/{BOT_TOKEN}"
     await app.bot.set_webhook(url=webhook_path, allowed_updates=Update.ALL_TYPES, secret_token=WEBHOOK_SECRET)
-    logger.info(f"Webhook set to: {webhook_path}")
+    logger.info("Webhook registered successfully")
 
     logger.info("Bot is running with webhooks...")
 
