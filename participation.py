@@ -1089,7 +1089,7 @@ async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 month = int(get_bot_state("edit_month") or month)
             except (TypeError, ValueError):
                 pass
-        txt = build_participation_text(year, month, exclude_deleted_removed=True)
+        txt = build_participation_text(year, month, exclude_deleted_removed=False)
         if len(txt) > 4096:
             chunks = [txt[i:i+4096] for i in range(0, len(txt), 4096)]
             for chunk in chunks:
