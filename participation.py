@@ -1369,7 +1369,7 @@ def find_pre_final_monday(now: date) -> Optional[date]:
 async def post_pre_final(app):
     try:
         now = datetime.now(tz)
-        txt = build_participation_text(now.year, now.month, exclude_deleted_removed=True)
+        txt = build_participation_text(now.year, now.month, exclude_deleted_removed=False)
         if len(txt) > 4096:
             chunks = [txt[i:i+4096] for i in range(0, len(txt), 4096)]
             for chunk in chunks:
