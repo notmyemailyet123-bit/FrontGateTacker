@@ -577,6 +577,7 @@ Gifts & Notes:
 /usegift @username - Use one gift month
 /note @username - Add 🔔 note
 /delnote @username - Remove 🔔 note
+/chatmonth @username YYYY-MM - Record a past 💬 month (counts toward the 2-month chat limit)
 
 Admin & Special:
 /admin @username - Add ✅ (exempt from tracking)
@@ -649,6 +650,7 @@ async def rc_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.message.reply_to_message and update.message.reply_to_message.from_user:
         user_id = update.message.reply_to_message.from_user.id
         first_name = update.message.reply_to_message.from_user.first_name
+        add_member_db(user_id, first_name or "", update.message.reply_to_message.from_user.username or "")
     elif context.args:
         username = parse_username_arg(context.args[0])
         try:
@@ -853,7 +855,7 @@ async def gift_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         members = list_all_members()
         gifted = 0
         for m in members:
-            if m["deleted"] or m["removed_reason"]:
+            if m["is_admin"] or m["deleted"] or m["removed_reason"]:
                 continue
             add_gifts(m["user_id"], amount)
             gifted += 1
@@ -882,7 +884,7 @@ async def delgift_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         members = list_all_members()
         gifted = 0
         for m in members:
-            if m["deleted"] or m["removed_reason"]:
+            if m["is_admin"] or m["deleted"] or m["removed_reason"]:
                 continue
             add_gifts(m["user_id"], -amount)
             gifted += 1
@@ -998,6 +1000,7 @@ async def probation_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.message.reply_to_message and update.message.reply_to_message.from_user:
         user_id = update.message.reply_to_message.from_user.id
         first_name = update.message.reply_to_message.from_user.first_name
+        add_member_db(user_id, first_name or "", update.message.reply_to_message.from_user.username or "")
     elif context.args:
         username = parse_username_arg(context.args[0])
         try:
@@ -1025,6 +1028,27 @@ async def probation_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     set_mark(user_id, "🟡")
     await update.message.reply_text(f"Set 🟡 for {first_name}.")
+
+
+@admin_only
+async def chatmonth_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if len(context.args) < 2:
+        await update.message.reply_text("Usage: /chatmonth @username YYYY-MM (records a past 💬 month for the 2-month limit)")
+        return
+    username = parse_username_arg(context.args[0])
+    try:
+        year, month = map(int, context.args[1].split("-"))
+        if not (1 <= month <= 12 and 2020 <= year <= 2100):
+            raise ValueError
+    except ValueError:
+        await update.message.reply_text("Month must look like 2025-12.")
+        return
+    user_id, first_name, _ = await lookup_user_by_username(username, context)
+    if not user_id:
+        await update.message.reply_text(f"Couldn't find user @{username}.")
+        return
+    record_chat_participation(user_id, year, month)
+    await update.message.reply_text(f"Recorded 💬 for {first_name} in {month}/{year} (counts toward the 2-month chat limit).")
 
 
 @admin_only
@@ -1590,6 +1614,7 @@ async def main():
     app.add_handler(CommandHandler("note", note_cmd))
     app.add_handler(CommandHandler("delnote", delnote_cmd))
     app.add_handler(CommandHandler("usegift", usegift_cmd))
+    app.add_handler(CommandHandler("chatmonth", chatmonth_cmd))
     app.add_handler(CommandHandler("admin", admin_cmd))
     app.add_handler(CommandHandler("deladmin", del_admin_cmd))
     app.add_handler(CommandHandler("probation", probation_cmd))
