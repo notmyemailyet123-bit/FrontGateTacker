@@ -104,6 +104,24 @@ def get_bot_state(key: str) -> Optional[str]:
         return None
 
 
+def record_chat_participation(user_id: int, year: int, month: int):
+    set_bot_state(f"chat_month_{year}_{month}_{user_id}", "true")
+
+
+def chat_used_last_two_months(user_id: int, now: datetime) -> bool:
+    # Chat participation cannot be used in a third consecutive month:
+    # blocked when it was used in BOTH of the two previous calendar months
+    for back in (1, 2):
+        m = now.month - back
+        y = now.year
+        while m <= 0:
+            m += 12
+            y -= 1
+        if get_bot_state(f"chat_month_{y}_{m}_{user_id}") != "true":
+            return False
+    return True
+
+
 def add_member_db(user_id: int, first_name: str, username: Optional[str]) -> bool:
     """Add or update a member. Returns True if the member was newly created."""
     try:
@@ -325,7 +343,12 @@ def all_weeks_satisfied_for_user(user_id: int, year: int, month: int) -> bool:
     weeks = get_weeks_for_month(year, month)
     if not weeks:
         return False
+    today = datetime.now(tz).date()
     for (y, w) in weeks:
+        # Weeks that have not started yet cannot count against the member,
+        # otherwise nobody qualifies until the final days of the month
+        if date.fromisocalendar(y, w, 1) > today:
+            continue
         c = get_week_count(user_id, y, w)
         if c < 3:
             return False
@@ -549,8 +572,8 @@ Participation Marks:
 /reject @username - Add ⚪ (Rejected Content)
 
 Gifts & Notes:
-/gift @username # - Add # gift months
-/delgift @username # - Remove # gift months
+/gift @username|@everyone # - Add # gift months (@everyone = all active members)
+/delgift @username|@everyone # - Remove # gift months (@everyone = all active members)
 /usegift @username - Use one gift month
 /note @username - Add 🔔 note
 /delnote @username - Remove 🔔 note
@@ -688,8 +711,13 @@ async def cp_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not user_id:
             await update.message.reply_text(f"Couldn't find user @{username}.")
             continue
+        now = datetime.now(tz)
+        if chat_used_last_two_months(user_id, now):
+            await update.message.reply_text(f"Blocked: {first_name} had 💬 in both of the last 2 months, so they can't use chat participation this month.")
+            continue
         current_mark = get_mark(user_id)
         set_mark(user_id, "💬")
+        record_chat_participation(user_id, now.year, now.month)
         if current_mark == "🟡":
             await update.message.reply_text(f"Set 💬 for {first_name} (probation ended).")
         else:
@@ -757,6 +785,9 @@ async def pc_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not user_id:
         await update.message.reply_text(f"Couldn't find user @{username}.")
         return
+    if chat_used_last_two_months(user_id, datetime.now(tz)):
+        await update.message.reply_text(f"Blocked: {first_name} had 💬 in both of the last 2 months, so they can't get 🕒 this month.")
+        return
     set_mark(user_id, "🕒")
     await update.message.reply_text(f"Set 🕒 for {first_name}.")
 
@@ -818,6 +849,16 @@ async def gift_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except ValueError:
         await update.message.reply_text("Amount must be an integer.")
         return
+    if username.lower() == "everyone":
+        members = list_all_members()
+        gifted = 0
+        for m in members:
+            if m["deleted"] or m["removed_reason"]:
+                continue
+            add_gifts(m["user_id"], amount)
+            gifted += 1
+        await update.message.reply_text(f"Added {amount} 🎁 to {gifted} members.")
+        return
     user_id, first_name, _ = await lookup_user_by_username(username, context)
     if not user_id:
         await update.message.reply_text(f"Couldn't find user @{username}.")
@@ -836,6 +877,16 @@ async def delgift_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         amount = int(context.args[1])
     except ValueError:
         await update.message.reply_text("Amount must be an integer.")
+        return
+    if username.lower() == "everyone":
+        members = list_all_members()
+        gifted = 0
+        for m in members:
+            if m["deleted"] or m["removed_reason"]:
+                continue
+            add_gifts(m["user_id"], -amount)
+            gifted += 1
+        await update.message.reply_text(f"Removed {amount} 🎁 from {gifted} members.")
         return
     user_id, first_name, _ = await lookup_user_by_username(username, context)
     if not user_id:
@@ -1294,14 +1345,17 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     add_week_count(user.id, now)
 
+    chat_blocked = chat_used_last_two_months(user.id, now)
+
     current_mark = get_mark(user.id)
-    if current_mark == "❌":
+    if current_mark == "❌" and not chat_blocked:
         set_mark(user.id, "🕒")
 
     month = now.month
-    if all_weeks_satisfied_for_user(user.id, now.year, month):
+    if not chat_blocked and all_weeks_satisfied_for_user(user.id, now.year, month):
         if current_mark in ("❌", "🕒", "⏳"):
             set_mark(user.id, "💬")
+            record_chat_participation(user.id, now.year, now.month)
             await context.bot.send_message(GROUP_ID, f"Auto-updated {user.first_name} to 💬 — satisfied weekly chat requirement.", message_thread_id=AFTER_HOURS_TOPIC_ID)
 
 
