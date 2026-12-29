@@ -379,6 +379,13 @@ def reset_monthly(year: int, month: int):
                         pass
                 set_mark(user_id, "❌")
 
+        # New month: removed and deleted members drop off the list entirely
+        try:
+            supabase.table("members").update({"removed_reason": "", "deleted": False}).neq("removed_reason", "").execute()
+            supabase.table("members").update({"deleted": False}).eq("deleted", True).execute()
+        except Exception as e:
+            logger.error(f"Error clearing removed/deleted flags: {e}")
+
         target_weeks = set(get_weeks_for_month(year, month))
         if target_weeks:
             allowed = {f"{y}:{w}" for (y, w) in target_weeks}
@@ -1184,7 +1191,7 @@ async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def force_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         now = datetime.now(tz)
-        txt = build_participation_text(now.year, now.month, exclude_deleted_removed=True)
+        txt = build_participation_text(now.year, now.month, exclude_deleted_removed=False)
         if len(txt) > 4096:
             chunks = [txt[i:i+4096] for i in range(0, len(txt), 4096)]
             for chunk in chunks:
@@ -1392,7 +1399,7 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def post_weekly(app):
     try:
         now = datetime.now(tz)
-        txt = build_participation_text(now.year, now.month, exclude_deleted_removed=True)
+        txt = build_participation_text(now.year, now.month, exclude_deleted_removed=False)
 
         current_message_id = get_bot_state(f"weekly_msg_{now.year}_{now.month}")
 
