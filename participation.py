@@ -55,6 +55,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# httpx logs every Telegram API call at INFO level, and those URLs contain the
+# bot token - keep them out of the Render logs
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
 # -------------------------
 # Supabase
 # -------------------------
@@ -1380,7 +1384,6 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if current_mark in ("❌", "🕒", "⏳"):
             set_mark(user.id, "💬")
             record_chat_participation(user.id, now.year, now.month)
-            await context.bot.send_message(GROUP_ID, f"Auto-updated {user.first_name} to 💬 — satisfied weekly chat requirement.", message_thread_id=AFTER_HOURS_TOPIC_ID)
 
 
 # -------------------------
