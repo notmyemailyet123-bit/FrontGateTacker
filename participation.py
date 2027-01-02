@@ -126,6 +126,24 @@ def chat_used_last_two_months(user_id: int, now: datetime) -> bool:
     return True
 
 
+def get_tracked_month() -> Tuple[int, int]:
+    # Marks still belong to the previous month until the 6:30 AM reset on the 1st
+    now = datetime.now(tz)
+    if now.day == 1 and (now.hour, now.minute) < (6, 30):
+        if now.month == 1:
+            return now.year - 1, 12
+        return now.year, now.month - 1
+    return now.year, now.month
+
+
+def is_last_week_of_month(now: datetime) -> bool:
+    if now.month == 12:
+        next_month = date(now.year + 1, 1, 1)
+    else:
+        next_month = date(now.year, now.month + 1, 1)
+    return (next_month - now.date()).days <= 7
+
+
 def add_member_db(user_id: int, first_name: str, username: Optional[str]) -> bool:
     """Add or update a member. Returns True if the member was newly created."""
     try:
@@ -379,12 +397,19 @@ def reset_monthly(year: int, month: int):
                         pass
                 set_mark(user_id, "❌")
 
-        # New month: removed and deleted members drop off the list entirely
+        # New month: removed and deleted members are gone from the list entirely.
+        # Their rows are deleted (not un-flagged) so they cannot reappear with stale marks;
+        # a "Present" check-in or /addmember re-creates them fresh at ❌ if they return.
         try:
-            supabase.table("members").update({"removed_reason": "", "deleted": False}).neq("removed_reason", "").execute()
-            supabase.table("members").update({"deleted": False}).eq("deleted", True).execute()
+            removed_members = [m for m in list_all_members() if m["deleted"] or m["removed_reason"]]
+            for m in removed_members:
+                uid = m["user_id"]
+                supabase.table("weekly_counts").delete().eq("user_id", uid).execute()
+                supabase.table("marks").delete().eq("user_id", uid).execute()
+                supabase.table("members").delete().eq("user_id", uid).execute()
+                logger.info(f"Monthly reset: deleted removed/deleted member {uid} ({m.get('first_name')}) from tracker")
         except Exception as e:
-            logger.error(f"Error clearing removed/deleted flags: {e}")
+            logger.error(f"Error deleting removed/deleted members at reset: {e}")
 
         target_weeks = set(get_weeks_for_month(year, month))
         if target_weeks:
@@ -728,6 +753,9 @@ async def cp_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if chat_used_last_two_months(user_id, now):
             await update.message.reply_text(f"Blocked: {first_name} had 💬 in both of the last 2 months, so they can't use chat participation this month.")
             continue
+        if is_last_week_of_month(now) and get_mark(user_id) == "❌":
+            await update.message.reply_text(f"Blocked: {first_name} still has ❌. In the last week of the month, chat can't save them — they must submit content to stay alive.")
+            continue
         current_mark = get_mark(user_id)
         set_mark(user_id, "💬")
         record_chat_participation(user_id, now.year, now.month)
@@ -798,8 +826,12 @@ async def pc_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not user_id:
         await update.message.reply_text(f"Couldn't find user @{username}.")
         return
-    if chat_used_last_two_months(user_id, datetime.now(tz)):
+    now = datetime.now(tz)
+    if chat_used_last_two_months(user_id, now):
         await update.message.reply_text(f"Blocked: {first_name} had 💬 in both of the last 2 months, so they can't get 🕒 this month.")
+        return
+    if is_last_week_of_month(now) and get_mark(user_id) == "❌":
+        await update.message.reply_text(f"Blocked: {first_name} still has ❌. In the last week of the month, chat can't save them — they must submit content to stay alive.")
         return
     set_mark(user_id, "🕒")
     await update.message.reply_text(f"Set 🕒 for {first_name}.")
@@ -1168,7 +1200,7 @@ async def reset_month_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         now = datetime.now(tz)
-        year, month = now.year, now.month
+        year, month = get_tracked_month()
         if get_bot_state("edit_mode") == "true":
             try:
                 year = int(get_bot_state("edit_year") or year)
@@ -1190,8 +1222,8 @@ async def list_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 @admin_only
 async def force_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
-        now = datetime.now(tz)
-        txt = build_participation_text(now.year, now.month, exclude_deleted_removed=False)
+        year, month = get_tracked_month()
+        txt = build_participation_text(year, month, exclude_deleted_removed=False)
         if len(txt) > 4096:
             chunks = [txt[i:i+4096] for i in range(0, len(txt), 4096)]
             for chunk in chunks:
@@ -1382,13 +1414,15 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     chat_blocked = chat_used_last_two_months(user.id, now)
 
+    last_week = is_last_week_of_month(now)
+
     current_mark = get_mark(user.id)
-    if current_mark == "❌" and not chat_blocked:
+    if current_mark == "❌" and not chat_blocked and not last_week:
         set_mark(user.id, "🕒")
 
     month = now.month
     if not chat_blocked and all_weeks_satisfied_for_user(user.id, now.year, month):
-        if current_mark in ("❌", "🕒", "⏳"):
+        if current_mark in ("🕒", "⏳") or (current_mark == "❌" and not last_week):
             set_mark(user.id, "💬")
             record_chat_participation(user.id, now.year, now.month)
 
@@ -1399,9 +1433,10 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def post_weekly(app):
     try:
         now = datetime.now(tz)
-        txt = build_participation_text(now.year, now.month, exclude_deleted_removed=False)
+        year, month = get_tracked_month()
+        txt = build_participation_text(year, month, exclude_deleted_removed=False)
 
-        current_message_id = get_bot_state(f"weekly_msg_{now.year}_{now.month}")
+        current_message_id = get_bot_state(f"weekly_msg_{year}_{month}")
 
         if current_message_id:
             try:
@@ -1424,7 +1459,7 @@ async def post_weekly(app):
                         await app.bot.send_message(GROUP_ID, chunk, message_thread_id=PARTICIPATION_TRACKER_TOPIC_ID)
                 else:
                     msg = await app.bot.send_message(GROUP_ID, txt, message_thread_id=PARTICIPATION_TRACKER_TOPIC_ID)
-                    set_bot_state(f"weekly_msg_{now.year}_{now.month}", str(msg.message_id))
+                    set_bot_state(f"weekly_msg_{year}_{month}", str(msg.message_id))
         else:
             if len(txt) > 4096:
                 chunks = [txt[i:i+4096] for i in range(0, len(txt), 4096)]
@@ -1432,7 +1467,7 @@ async def post_weekly(app):
                     await app.bot.send_message(GROUP_ID, chunk, message_thread_id=PARTICIPATION_TRACKER_TOPIC_ID)
             else:
                 msg = await app.bot.send_message(GROUP_ID, txt, message_thread_id=PARTICIPATION_TRACKER_TOPIC_ID)
-                set_bot_state(f"weekly_msg_{now.year}_{now.month}", str(msg.message_id))
+                set_bot_state(f"weekly_msg_{year}_{month}", str(msg.message_id))
     except Exception as e:
         logger.error(f"Error posting weekly update: {e}", exc_info=True)
 
@@ -1457,7 +1492,8 @@ def find_pre_final_monday(now: date) -> Optional[date]:
 async def post_pre_final(app):
     try:
         now = datetime.now(tz)
-        txt = build_participation_text(now.year, now.month, exclude_deleted_removed=False)
+        year, month = get_tracked_month()
+        txt = build_participation_text(year, month, exclude_deleted_removed=False)
         if len(txt) > 4096:
             chunks = [txt[i:i+4096] for i in range(0, len(txt), 4096)]
             for chunk in chunks:
@@ -1470,9 +1506,7 @@ async def post_pre_final(app):
 
 async def post_monthly_final(app):
     try:
-        now = datetime.now(tz)
-        year = now.year
-        month = now.month
+        year, month = get_tracked_month()
 
         members = list_all_members()
         non_participants = []
