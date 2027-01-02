@@ -371,6 +371,10 @@ def all_weeks_satisfied_for_user(user_id: int, year: int, month: int) -> bool:
         # otherwise nobody qualifies until the final days of the month
         if date.fromisocalendar(y, w, 1) > today:
             continue
+        # Weeks that started in the previous month carry over December counts,
+        # so they must be fully inside this month to count toward qualification
+        if date.fromisocalendar(y, w, 1).month != month:
+            continue
         c = get_week_count(user_id, y, w)
         if c < 3:
             return False
