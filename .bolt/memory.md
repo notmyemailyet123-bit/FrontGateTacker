@@ -9,32 +9,34 @@
 
 - Direct, practical bot messages: what changed and what action is needed.
 - Emoji shorthand for participation states (❌ no participation, 💎 rare content, 💬 chat, 🕒 chat pending).
-- Auto-promotions (🕒→💬) are now silent — no announcement message in chat; the change only shows on the participation list.
+- Auto-promotions (🕒→💬) are silent — no announcement; change only shows on the participation list.
 
 ## Visual design & UX direction
 
 - Participation communicated via simple emoji marks (❌, 💎, 💬, 🕒); no UI beyond message formatting.
-- `/list`, the pre-final Monday post, and the final monthly post all include removed members (with reasons) and deleted members at the bottom; ordinary weekly participation-thread posts stay active-members-only.
+- `/list`, the pre-final Monday post, and the final monthly post include removed members (with reasons) and deleted members at the bottom; ordinary weekly participation-thread posts stay active-members-only.
 
 ## Decisions, constraints & rationale
 
-- **Monthly reset:** Runs 6:30 AM on the 1st (Eastern time); marks reset to ❌. Timestamp per mark; reset skips marks earned at/after midnight on the 1st.
-- **Removal flow:** Removing a member stores the removal reason with a timestamp; `/list` surfaces removed/deleted members with reasons.
-- **Pre-final Monday post:** Separate scheduled job from `/list`; includes removed members with reasons and deleted members. Must be re-applied/deployed via `participation.py` in GitHub (Render auto-deploys). Only the last-Monday (pre-final) post includes removed members; earlier weekly posts don't.
-- **Infrastructure:** Render (auto-deploys from GitHub push), Supabase database in the bot's own Supabase project. `render.yaml` in repo; secrets only in Render env vars, never committed.
+- **Monthly reset:** 6:30 AM on the 1st (Eastern time); marks reset to ❌. Timestamp per mark; reset skips marks earned at/after midnight on the 1st.
+- **Removal flow:** Removal reason stored with timestamp; `/list` surfaces removed/deleted members with reasons.
+- **Pre-final Monday post:** Separate scheduled job from `/list`; includes removed (with reasons) and deleted members. Deployed via `participation.py` pushed to GitHub (Render auto-deploys). Only the last-Monday post includes removed members; earlier weekly posts don't.
+- **Infrastructure:** Render (auto-deploys from GitHub push), Supabase DB in the bot's own Supabase project. `render.yaml` in repo; secrets only in Render env vars, never committed.
 - **Repo:** GitHub `FrontGateTacker` (notmyemailyet123-bit), public. Live URL: `frontgatetacker.onrender.com`.
-- **Codebase (audit-verified):** 33 admin commands locked to admin; reset's old-week deletion only touches weeks outside current month; webhook secret-token verification added; webhook path/token removed from logs; dependencies pinned; no injection/forgery paths in user input handling.
-- **Residual risk:** Bot token has repeatedly appeared in Render logs (httpx logs full Telegram API URLs). Full Telegram request URLs are now silenced in logging, but the token was exposed live — rotation via @BotFather still pending.
-- **Operations:** APScheduler heartbeat pings `/health` every 5 minutes (verified working in logs, HTTP 200); webhook receives HEAD pings; Supabase REST calls at ~1/sec per message are normal.
+- **Codebase (audit-verified):** 33 admin commands locked to admin; webhook secret-token verification; webhook path/token removed from logs; full Telegram request URLs silenced; dependencies pinned; no injection/forgery paths.
+- **Residual risk:** Bot token appeared live in Render logs before URL silencing — rotation via @BotFather still pending.
+- **Operations:** APScheduler heartbeat pings `/health` every 5 min (HTTP 200 verified); webhook receives HEAD pings; ~1/sec Supabase REST calls are normal.
 - **`@everyone` bulk commands:** `/gift @everyone 1` grants gift months to every active member (skips deleted/removed); `/delgift @everyone 1` reverses it.
-- **Chat promotion bug (fixed):** Monthly qualification check counted chat requirements for weeks that hadn't started yet, blocking qualification until month's end. Now counts only started weeks; silent 🕒→💬 promotion as soon as qualified.
-- **Two-consecutive-month chat limit:** Bot records each month a member earns 💬. If 💬 in both previous two months, 🕒/💬 blocked (auto-promotion skipped; `/cp`/`/pc` refuse with explanation). One-of-two months still allowed. **Caveat:** history recording started recently — Nov/Dec 💬 history unknown; nobody blocked in January unless manually flagged.
+- **Chat promotion bug (fixed):** Original check counted not-yet-started weeks, blocking qualification until month's end. Fixed to count only started weeks.
+- **Cross-month week bug (fixed):** First days of a month can fall in the prior month's ISO week (e.g., Jan 1–3 in week 53), whose counts were earned in December — day-one chatters were auto-promoted to 💬. Fix: chat qualification counts only weeks that *start* inside the current month. `/delcp @username` revokes an erroneously granted 💬 and excludes it from the two-month chat limit.
+- **Two-consecutive-month chat limit:** If 💬 earned in both previous two months, 🕒/💬 blocked (auto-promotion skipped; `/cp`/`/pc` refuse with explanation). One-of-two months allowed. **Caveat:** history recording is recent — Nov/Dec 💬 history unknown; nobody blocked in January unless manually flagged.
 
 ## Open questions & assumptions
 
-- Database schema details (exact tables/columns beyond `members`, `marks`, `weekly_counts`) not directly inspected.
+- Exact DB schema beyond `members`, `marks`, `weekly_counts` not directly inspected.
 - Whether other scheduled jobs need timestamp-awareness like the reset is unexplored.
-- Bot token rotation via @BotFather not yet done (strongly recommended — token appeared live in logs); after rotating, update BOT_TOKEN in Render env vars.
-- Whether the latest changes (silent promotion, log silencing, gift @everyone, chat promotion fix, chat limit) have been pushed to GitHub/deployed — user must copy `participation.py` into GitHub manually; Render auto-deploys.
-- Which members used 💬 in both November and December (would need manual blocking for January since history wasn't recorded).
-- If Render ever runs two bot instances simultaneously, they'd conflict over Telegram deliveries — old service should be deleted after recreation (unverified whether a duplicate exists).
+- Bot token rotation via @BotFather pending; after rotating, update BOT_TOKEN in Render env vars.
+- Deployment status of recent fixes (silent promotion, log silencing, gift @everyone, both chat-promotion fixes) unconfirmed — user must push `participation.py` to GitHub manually.
+- Whether the 4 members who received 💬 on day one had it revoked with `/delcp` is unconfirmed.
+- Which members used 💬 in both November and December (manual blocking needed for January).
+- If Render runs two bot instances simultaneously they'd conflict over Telegram deliveries — old service should be deleted after recreation (duplicate existence unverified).
